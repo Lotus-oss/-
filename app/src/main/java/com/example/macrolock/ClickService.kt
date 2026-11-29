@@ -12,30 +12,43 @@ import android.view.accessibility.AccessibilityEvent
 class ClickService : AccessibilityService() {
     companion object { var instance: ClickService? = null }
     private var guard: AppLockGuard? = null
+    private var power: PowerGuard? = null
 
     override fun onServiceConnected() {
         instance = this
         guard = AppLockGuard(this)
+        power = PowerGuard(this)
+    }
+
+    private fun stopGuards() {
+        guard?.destroy()
+        guard = null
+        power?.destroy()
+        power = null
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
         instance = null
-        guard?.destroy()
-        guard = null
+        stopGuards()
         return super.onUnbind(intent)
     }
 
     override fun onDestroy() {
-        guard?.destroy()
-        guard = null
+        stopGuards()
         super.onDestroy()
     }
 
     override fun onAccessibilityEvent(e: AccessibilityEvent?) {
         if (e == null) return
         when (e.eventType) {
-            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> guard?.onEvent(e.packageName)
-            AccessibilityEvent.TYPE_WINDOWS_CHANGED -> guard?.reconcile()
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
+                guard?.onEvent(e.packageName)
+                power?.onWindowEvent(e.packageName?.toString())
+            }
+            AccessibilityEvent.TYPE_WINDOWS_CHANGED -> {
+                guard?.reconcile()
+                power?.onWindowEvent(null)
+            }
         }
     }
 
