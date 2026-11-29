@@ -10,7 +10,10 @@ import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 
 class ClickService : AccessibilityService() {
-    companion object { var instance: ClickService? = null }
+    companion object {
+        var instance: ClickService? = null
+        var lastDump = ""
+    }
     private var guard: AppLockGuard? = null
     private var power: PowerGuard? = null
 
@@ -38,12 +41,18 @@ class ClickService : AccessibilityService() {
         super.onDestroy()
     }
 
+    /** 전원 메뉴 진단: delay 뒤에 창 정보를 수집해서 lastDump에 저장 */
+    fun scheduleDump() {
+        lastDump = "수집 대기 중... (6초 뒤에 다시 확인하세요)"
+        power?.scheduleDump(6000)
+    }
+
     override fun onAccessibilityEvent(e: AccessibilityEvent?) {
         if (e == null) return
         when (e.eventType) {
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
                 guard?.onEvent(e.packageName)
-                power?.onWindowEvent(e.packageName?.toString())
+                power?.onWindowEvent(e)
             }
             AccessibilityEvent.TYPE_WINDOWS_CHANGED -> {
                 guard?.reconcile()
