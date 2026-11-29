@@ -7,11 +7,14 @@ import android.graphics.PixelFormat
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -31,6 +34,20 @@ class PowerGuard(private val svc: AccessibilityService) {
 
     private val autoHide = Runnable { hideOverlay() }
 
+    private val poll = object : Runnable {
+        override fun run() {
+            try {
+                if (overlay == null && enabled() && SystemClock.uptimeMillis() >= allowUntil) {
+                    val pm = svc.getSystemService(Context.POWER_SERVICE) as PowerManager
+                    if (pm.isInteractive && powerMenuShowing()) trigger()
+                }
+            } catch (_: Exception) {}
+            h.postDelayed(this, 400)
+        }
+    }
+
+    init { h.postDelayed(poll, 400) }
+
     private fun enabled() = Pw.isSet(svc) &&
         svc.getSharedPreferences("lock", Context.MODE_PRIVATE).getBoolean("pg_on", false)
 
@@ -39,15 +56,32 @@ class PowerGuard(private val svc: AccessibilityService) {
         hideOverlay()
     }
 
-    /** 창이 바뀔 때마다 호출됨. pkg가 null이면 창 목록 변경 */
-    fun onWindowEvent(pkg: String?) {
+    /** 창이 바뀔 때 호출. 창 상태 변경 이벤트면 e가 들어옴 */
+    fun onWindowEvent(e: AccessibilityEvent?) {
         if (overlay != null || !enabled()) return
         val now = SystemClock.uptimeMillis()
         if (now < allowUntil) return
-        if (pkg != null && pkg != "com.android.systemui") return
-        if (now - lastScan < 250) return
+
+        if (e != null && e.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            val cls = e.className?.toString() ?: ""
+            val pkg = e.packageName?.toString() ?: ""
+            val txt = e.text.joinToString(" ")
+            val byClass = cls.contains("GlobalActions", true) ||
+                cls.contains("PowerMenu", true) || cls.contains("Shutdown", true)
+            val byText = offKeys.any { txt.contains(it, true) } &&
+                pkg != svc.packageName && !pkg.contains("settings", true)
+            if (byClass || byText) { trigger(); return }
+        }
+
+        if (now - lastScan < 150) return
         lastScan = now
         if (powerMenuShowing()) trigger()
+    }
+
+    private fun candidate(w: AccessibilityWindowInfo, pkg: String): Boolean {
+        if (pkg.isEmpty() || pkg == svc.packageName || pkg.contains("settings", true)) return false
+        return w.type == AccessibilityWindowInfo.TYPE_SYSTEM ||
+            pkg == "com.android.systemui" || pkg.startsWith("com.samsung.android")
     }
 
     private fun powerMenuShowing(): Boolean {
@@ -55,7 +89,8 @@ class PowerGuard(private val svc: AccessibilityService) {
             for (w in svc.windows) {
                 val r = w.root ?: continue
                 try {
-                    if (r.packageName?.toString() == "com.android.systemui" && hasPowerText(r)) return true
+                    val pkg = r.packageName?.toString() ?: ""
+                    if (candidate(w, pkg) && hasPowerText(r)) return true
                 } finally {
                     @Suppress("DEPRECATION") r.recycle()
                 }
@@ -83,6 +118,41 @@ class PowerGuard(private val svc: AccessibilityService) {
         return false
     }
 
+    // ---------- 진단 ----------
+    fun scheduleDump(delayMs: Long) {
+        h.postDelayed({ ClickService.lastDump = dump() }, delayMs)
+    }
+
+    private fun dump(): String {
+        val sb = StringBuilder()
+        try {
+            val ws = svc.windows
+            sb.append("창 ${ws.size}개 (PIN요구=${enabled()})\n")
+            for (w in ws) {
+                val r = w.root
+                sb.append("• type=${w.type} layer=${w.layer} pkg=${r?.packageName} cls=${r?.className}\n")
+                if (r != null) {
+                    val q = ArrayDeque<AccessibilityNodeInfo>()
+                    q.add(r)
+                    var n = 0
+                    val texts = ArrayList<String>()
+                    while (q.isNotEmpty() && n < 120) {
+                        val node = q.removeFirst()
+                        n++
+                        val t = node.text?.toString() ?: node.contentDescription?.toString()
+                        if (!t.isNullOrBlank()) texts.add(t.take(20))
+                        for (i in 0 until node.childCount) node.getChild(i)?.let { q.add(it) }
+                    }
+                    if (texts.isNotEmpty()) sb.append("   글자: ${texts.take(25).joinToString(" / ")}\n")
+                }
+            }
+        } catch (ex: Exception) {
+            sb.append("오류: ${ex.message}")
+        }
+        return sb.toString()
+    }
+
+    // ---------- 차단 ----------
     private fun trigger() {
         showOverlay()
         // 전원 메뉴를 닫음 (닫히지 않으면 홈으로)
