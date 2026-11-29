@@ -274,6 +274,11 @@ class MainActivity : Activity() {
                 setOnCheckedChangeListener { _, on -> sp.edit().putBoolean("al_on", on).apply() }
             })
             c.addView(btn("잠글 앱 선택 (${lockedCount}개)") { pickApps(sp) })
+                        c.addView(Switch(this).apply {
+                text = "전원 끄기 시 PIN 요구"; textSize = 16f; setTextColor(CREAM)
+                isChecked = sp.getBoolean("pg_on", false)
+                setOnCheckedChangeListener { _, on -> sp.edit().putBoolean("pg_on", on).apply() }
+            })
             if (!acc) c.addView(label("※ 앱 잠금은 접근성이 켜져 있어야 작동합니다"))
             body.addView(c)
         }
