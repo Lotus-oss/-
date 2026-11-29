@@ -279,6 +279,14 @@ class MainActivity : Activity() {
                 isChecked = sp.getBoolean("pg_on", false)
                 setOnCheckedChangeListener { _, on -> sp.edit().putBoolean("pg_on", on).apply() }
             })
+                                    c.addView(btn("🔍 전원 메뉴 진단 시작") {
+                val s = ClickService.instance
+                if (s == null) toast("접근성을 먼저 켜세요")
+                else { s.scheduleDump(); toast("6초 안에 측면 버튼을 길게 눌러 전원 메뉴를 열어두세요") }
+            })
+            c.addView(btn("진단 결과 보기") {
+                showMsg(ClickService.lastDump.ifEmpty { "결과가 없습니다. 진단을 먼저 시작하세요" })
+            })
             if (!acc) c.addView(label("※ 앱 잠금은 접근성이 켜져 있어야 작동합니다"))
             body.addView(c)
         }
