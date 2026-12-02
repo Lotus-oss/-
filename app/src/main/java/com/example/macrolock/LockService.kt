@@ -382,7 +382,7 @@ class LockService : Service() {
 
     private fun showAi(msg: String) {
         if (!alive) return
-        if (aiView == null) buildAi()
+        if (aiView == null) buildAi2()
         aiText?.text = msg
     }
 
