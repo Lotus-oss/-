@@ -383,7 +383,7 @@ class LockService : Service() {
     private fun showAi(msg: String) {
         if (!alive) return
         if (aiView == null) buildAi2()
-        aiText?.text = msg
+        aiText?.text = styleAi(msg)
     }
 
     private fun buildAi() {
@@ -431,6 +431,7 @@ class LockService : Service() {
         aiText = tv
         fixPosition(aiLp, box)
     }
+
     /** 게임 자막 스타일 AI 답변 박스 */
     private fun buildAi2() {
         val (sw, _) = screenSize()
@@ -516,6 +517,20 @@ class LockService : Service() {
         aiText = tv
         fixPosition(aiLp, box)
     }
+
+    /** 첫 줄(정답/요약)을 굵고 크게, 나머지(해설)는 작은 회색으로 */
+    private fun styleAi(msg: String): CharSequence {
+        val i = msg.indexOf('\n')
+        if (i <= 0 || msg.startsWith("오류") || msg.startsWith("분석")) return msg
+        val sb = android.text.SpannableStringBuilder(msg)
+        val ex = android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+        sb.setSpan(android.text.style.StyleSpan(Typeface.BOLD), 0, i, ex)
+        sb.setSpan(android.text.style.RelativeSizeSpan(1.3f), 0, i, ex)
+        sb.setSpan(android.text.style.ForegroundColorSpan(Color.WHITE), 0, i, ex)
+        sb.setSpan(android.text.style.ForegroundColorSpan(0xFFB5B5B5.toInt()), i + 1, msg.length, ex)
+        return sb
+    }
+
     private fun copyAi() {
         val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         cm.setPrimaryClip(ClipData.newPlainText("ai", aiText?.text ?: ""))
