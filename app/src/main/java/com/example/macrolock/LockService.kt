@@ -431,7 +431,91 @@ class LockService : Service() {
         aiText = tv
         fixPosition(aiLp, box)
     }
+    /** 게임 자막 스타일 AI 답변 박스 */
+    private fun buildAi2() {
+        val (sw, _) = screenSize()
+        val w = minOf((sw * 0.96).toInt(), dp(820))
+        val narrow = w < dp(520)
+        val ps = if (narrow) dp(64) else dp(92)
 
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val portrait = PortraitView(this)
+        box.addView(portrait, LinearLayout.LayoutParams(ps, ps).apply { rightMargin = dp(8) })
+
+        val frame = AiFrame(this)
+        frame.minimumHeight = (ps * 0.78f).toInt()
+        val tv = TextView(this).apply {
+            setTextColor(0xFFC9C9C9.toInt())
+            textSize = if (narrow) 14f else 17f
+            gravity = Gravity.CENTER_VERTICAL or Gravity.START
+            setLineSpacing(0f, 1.15f)
+            setPadding(dp(18), dp(12), dp(18), dp(12))
+        }
+        val sc = MaxScroll(this) { (screenSize().second * 0.45).toInt() }.apply {
+            isVerticalScrollBarEnabled = false
+            addView(tv)
+        }
+        frame.addView(sc, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.CENTER_VERTICAL))
+        box.addView(frame, LinearLayout.LayoutParams(0, WRAP, 1f))
+
+        fun pill(t: String, a: () -> Unit) = TextView(this).apply {
+            text = t; textSize = 12f; setTextColor(0xFFD0D0D0.toInt()); gravity = Gravity.CENTER
+            setPadding(dp(10), dp(5), dp(10), dp(5))
+            background = GradientDrawable().apply {
+                setColor(0xCC101010.toInt()); cornerRadius = dp(10).toFloat()
+                setStroke(dp(1), 0xFF8A8A8A.toInt())
+            }
+            setOnClickListener { a() }
+            layoutParams = LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = dp(4) }
+        }
+
+        val right = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(8), 0, dp(2), 0)
+        }
+        val q = FrameLayout(this)
+        q.addView(TextView(this).apply {
+            text = "?"; textSize = 18f; setTextColor(0xFFD0D0D0.toInt())
+            gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(0xE6101010.toInt()); setStroke(dp(2), 0xFFB5B5B5.toInt())
+            }
+        }, FrameLayout.LayoutParams(dp(38), dp(38)))
+        q.addView(TextView(this).apply {
+            text = "!"; textSize = 9f; setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xFFE8672A.toInt()) }
+        }, FrameLayout.LayoutParams(dp(15), dp(15), Gravity.TOP or Gravity.END))
+        right.addView(q, LinearLayout.LayoutParams(dp(38), dp(38)))
+        if (!narrow) {
+            right.addView(TextView(this).apply {
+                text = (prefs().getString("gmodel", "AI") ?: "AI").substringAfterLast('/')
+                textSize = 11f; setTextColor(0xFFB5B5B5.toInt()); gravity = Gravity.CENTER
+                maxLines = 1
+                setPadding(0, dp(4), 0, dp(2))
+            })
+        }
+        right.addView(pill("복사") { copyAi() })
+        right.addView(pill("닫기") { closeAi() })
+        box.addView(right, LinearLayout.LayoutParams(WRAP, WRAP))
+
+        aiLp = wlp(w, WRAP, NF or NL).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = (sw - w) / 2
+            y = (screenSize().second * 0.5).toInt()
+        }
+        drag(portrait, box, aiLp)
+        drag(right, box, aiLp)
+        wm.addView(box, aiLp)
+        aiView = box
+        aiText = tv
+        fixPosition(aiLp, box)
+    }
     private fun copyAi() {
         val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         cm.setPrimaryClip(ClipData.newPlainText("ai", aiText?.text ?: ""))
