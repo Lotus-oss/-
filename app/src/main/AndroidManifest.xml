@@ -24,6 +24,7 @@
             </intent-filter>
         </activity>
         <activity android:name=".KakaoActivity" android:exported="false"/>
+                <activity android:name=".TodoActivity" android:exported="false"/>
         <service
             android:name=".LockService"
             android:exported="false"
