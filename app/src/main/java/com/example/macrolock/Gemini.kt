@@ -9,6 +9,11 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 object Gemini {
+    // ----- 화면에 보여줄 내용 설정 -----
+    private const val SHOW_READ = false     // true면 'AI가 읽은 문제'를 함께 보여줌
+    private const val SHOW_TOKENS = false   // true면 사용 토큰을 함께 보여줌
+    private const val MAX_CHARS = 140       // 답 전체 최대 글자 수
+
     private val SOLVERS = listOf("openai/gpt-oss-120b", "openai/gpt-oss-20b")
 
     private const val READ_PROMPT =
@@ -16,9 +21,16 @@ object Gemini {
         "풀지는 말고 문제 문장, 조건, 보기만 적어줘. 서식 없이 일반 텍스트로."
 
     private const val SOLVE_PROMPT =
-        "다음 수학 문제를 풀어줘. 핵심 풀이만 간결하게 최대 10줄로 쓰고, " +
-        "마지막 줄에 '정답: ...' 형태로 답을 써줘. 객관식이면 보기 번호도 써줘. " +
-        "서식 없이 일반 텍스트로.\n\n문제:\n"
+        "다음 문제를 풀어줘. 아래 형식으로만, 딱 두 줄로 답해.\n" +
+        "정답: (단답. 숫자·보기번호·단어만)\n" +
+        "해설: (핵심 이유 한 문장, 40자 이내)\n" +
+        "인사·서식·그 밖의 설명은 쓰지 마.\n\n문제:\n"
+
+    private const val LOOK_PROMPT =
+        "이 화면에 보이는 것이 무엇인지 아래 형식으로만, 딱 두 줄로 답해.\n" +
+        "요약: (한 줄, 25자 이내)\n" +
+        "해설: (한 문장, 40자 이내)\n" +
+        "인사·서식·그 밖의 설명은 쓰지 마."
 
     private class Out(val text: String, val finish: String, val tokens: Int)
 
@@ -73,7 +85,7 @@ object Gemini {
         val msg = try { JSONObject(text).getJSONObject("error").getString("message") } catch (_: Exception) { text.take(200) }
         val hint = when {
             code == 401 -> "API 키를 확인하세요."
-            code == 400 || code == 404 -> "모델 이름이 없거나 종료되었을 수 있습니다. 앱 첫 화면에서 모델 이름을 확인하세요."
+            code == 400 || code == 404 -> "모델 이름이 없거나 종료되었을 수 있습니다. 앱에서 모델 이름을 확인하세요."
             code == 413 -> "한 번에 보내는 토큰이 한도를 넘었습니다. 1분 뒤 다시 시도하세요."
             code == 429 && (msg.contains("per day") || msg.contains("TPD")) ->
                 "오늘 사용량을 모두 썼습니다. 안내된 시간 뒤에 다시 사용할 수 있습니다."
@@ -93,20 +105,27 @@ object Gemini {
         return Out(clean(c), ch.optString("finish_reason"), used)
     }
 
-    fun ask(bmp: Bitmap, prompt: String, key: String, model: String, search: Boolean): String {
-        val url = imageUrl(bmp)
-        return if (search) lookup(url, prompt, key, model) else solve(url, key, model)
+    /** 빈 줄을 없애고 3줄·MAX_CHARS 글자로 제한 */
+    private fun tidy(s: String): String {
+        var t = s.lines().map { it.trim() }.filter { it.isNotEmpty() }.take(3).joinToString("\n")
+        if (t.length > MAX_CHARS) t = t.take(MAX_CHARS - 1).trimEnd() + "…"
+        return t
     }
 
-    private fun lookup(url: String, prompt: String, key: String, model: String): String {
-        val (code, text) = vision(url, "$prompt 최대 8줄 이내로 간결하게.", key, model)
+    fun ask(bmp: Bitmap, prompt: String, key: String, model: String, search: Boolean): String {
+        val url = imageUrl(bmp)
+        return if (search) lookup(url, key, model) else solve(url, key, model)
+    }
+
+    private fun lookup(url: String, key: String, model: String): String {
+        val (code, text) = vision(url, LOOK_PROMPT, key, model)
         if (code !in 200..299) return errMsg(code, text)
         return try {
             val o = readOut(text)
             if (o.text.isEmpty()) return "응답이 비어 있습니다"
-            var res = o.text
-            if (o.finish == "length") res += "\n\n(출력 한도로 잘렸습니다)"
-            if (o.tokens > 0) res += "\n\n[이번 사용 토큰 ${o.tokens}]"
+            var res = tidy(o.text)
+            if (o.finish == "length") res += " (잘림)"
+            if (SHOW_TOKENS && o.tokens > 0) res += "\n[토큰 ${o.tokens}]"
             res
         } catch (e: Exception) {
             "응답을 읽지 못했습니다"
@@ -118,7 +137,7 @@ object Gemini {
         if (c1 !in 200..299) return errMsg(c1, t1)
         val r1 = try { readOut(t1) } catch (e: Exception) { return "문제를 읽지 못했습니다" }
         if (r1.text.isBlank()) return "문제를 읽지 못했습니다. 화면을 확인하고 다시 시도하세요."
-        val head = "[읽은 문제]\n${r1.text}\n\n"
+        val head = if (SHOW_READ) "[읽은 문제]\n${r1.text}\n\n" else ""
 
         var lastErr = ""
         for (m in SOLVERS) {
@@ -134,11 +153,13 @@ object Gemini {
                     lastErr = "풀이를 읽지 못했습니다"
                     continue
                 }
-                var res = if (r2.text.isEmpty()) head + "풀이가 비어 있습니다. 다시 눌러보세요."
-                else head + "[풀이 · ${m.substringAfter('/')}]\n" + r2.text
-                if (r2.finish == "length") res += "\n\n(생각이 길어져 잘렸습니다. 다시 눌러보세요)"
-                res += "\n\n[이번 사용 토큰 ${r1.tokens + r2.tokens}]"
-                return res
+                var res = when {
+                    r2.text.isNotEmpty() -> tidy(r2.text)
+                    r2.finish == "length" -> "생각이 길어져 잘렸습니다. 다시 눌러보세요."
+                    else -> "풀이가 비어 있습니다. 다시 눌러보세요."
+                }
+                if (SHOW_TOKENS) res += "\n[토큰 ${r1.tokens + r2.tokens}]"
+                return head + res
             }
             lastErr = errMsg(c2, t2)
             if (c2 != 429 && c2 != 413) break
