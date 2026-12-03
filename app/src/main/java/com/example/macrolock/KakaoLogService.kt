@@ -62,9 +62,12 @@ class KakaoLogService : NotificationListenerService() {
             msgs.add(Msg(t, 0L, s, null))
         }
 
+        val doneAvatar = HashSet<String>()
         for ((i, m) in msgs.withIndex()) {
+            val last = i == msgs.size - 1
             val ts = if (m.time > 0) m.time else sbn.postTime
             val bucket = if (m.time > 0) ts else ts / 60000
+            val grp = group || conv.isNotEmpty() || m.sender != room
 
             if (m.text.startsWith(deleted)) {
                 // 새로 들어온 삭제 알림일 때만 처리 (같은 알림이 다시 올라와도 한 번만)
@@ -76,11 +79,45 @@ class KakaoLogService : NotificationListenerService() {
                 continue
             }
 
+            grabAvatar(db, n, room, m, last, grp, doneAvatar)
+
             val k = key(room, m.sender, bucket, m.text)
             if (db.exists(k)) continue
-            val img = grabImage(ex, m.bundle, i == msgs.size - 1, k)
-            db.insert(k, room, m.sender, m.text, ts, img)
+            val img = grabImage(ex, m.bundle, last, k)
+            db.insert(k, room, m.sender, m.text, ts, img, grp)
         }
+    }
+
+    // ---------- 프로필 사진 (알림에 들어 있을 때만) ----------
+    private fun grabAvatar(db: KakaoDb, n: Notification, room: String, m: Msg,
+                           last: Boolean, grp: Boolean, done: HashSet<String>) {
+        if (!done.add(m.sender)) return
+        val f = db.avatarFile(room, m.sender)
+        if (f.exists() && System.currentTimeMillis() - f.lastModified() < 12L * 3600 * 1000) return
+        var d: Drawable? = null
+        val b = m.bundle
+        if (b != null && Build.VERSION.SDK_INT >= 28) {
+            try {
+                @Suppress("DEPRECATION")
+                val person = b.get("sender_person") as? android.app.Person
+                d = person?.icon?.loadDrawable(this)
+            } catch (_: Throwable) {}
+        }
+        if (d == null && last && !grp) {
+            try { d = n.getLargeIcon()?.loadDrawable(this) } catch (_: Throwable) {}
+        }
+        val bmp = d?.let { drawableBmp(it) } ?: return
+        saveSquare(bmp, f)
+    }
+
+    private fun saveSquare(src: Bitmap, f: File) {
+        try {
+            val s = minOf(src.width, src.height)
+            if (s <= 0) return
+            val sq = Bitmap.createBitmap(src, (src.width - s) / 2, (src.height - s) / 2, s, s)
+            val out = Bitmap.createScaledBitmap(sq, 160, 160, true)
+            f.outputStream().use { out.compress(Bitmap.CompressFormat.JPEG, 88, it) }
+        } catch (_: Throwable) {}
     }
 
     // ---------- 사진 (알림에 들어 있을 때만) ----------
