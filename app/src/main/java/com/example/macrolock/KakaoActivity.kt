@@ -48,7 +48,7 @@ class KakaoActivity : Activity() {
     private val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
 
     // true면 이 페이지는 화면 캡처·최근 앱 미리보기에서 가려집니다. 캡처하고 싶으면 false
-    private val SECURE_PAGE = true
+    private val SECURE_PAGE = false
 
     private var unlocked = false
     private var tab = 0            // 0 보관함, 1 키워드, 2 멘션
