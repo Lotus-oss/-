@@ -59,12 +59,15 @@ class LockService : Service() {
     private lateinit var intervalTv: TextView
     private lateinit var clickBtn: Button
     private lateinit var posBtn: Button
+    private lateinit var saverBtn: Button
 
     // 잠금 화면: 경과 시간 + 단계별 배경
     private var lockStartMs = 0L
     private var lockTimerTv: TextView? = null
     private var lockImg: ImageView? = null
     private var lockStage = -1
+    private var lockSaver = false
+    private var saverBox: View? = null
     private val STAGE_MS = 2L * 60 * 60 * 1000      // 2시간마다 배경 변경
     private val SCRIM = 0x73000000                    // 사진 어둡게 (값이 작을수록 밝아짐)
 
@@ -165,7 +168,7 @@ class LockService : Service() {
             if (!alive) return@postDelayed
             aiView?.let {
                 val sw = screenSize().first
-                aiLp.width = minOf((sw * 0.92).toInt(), dp(560))
+                aiLp.width = minOf((sw * 0.96).toInt(), dp(820))
                 try { wm.updateViewLayout(it, aiLp) } catch (_: Exception) {}
                 fixPosition(aiLp, it)
             }
@@ -272,6 +275,16 @@ class LockService : Service() {
         root?.let { fixPosition(rootLp, it) }
     }
 
+    private fun saverLabel() =
+        if (prefs().getBoolean("saver", false)) "🔋 절전 잠금: 켜짐" else "🔋 절전 잠금: 꺼짐"
+
+    private fun toggleSaver() {
+        val on = !prefs().getBoolean("saver", false)
+        prefs().edit().putBoolean("saver", on).apply()
+        saverBtn.text = saverLabel()
+        toast(if (on) "다음 잠금부터 시계와 잠금 시간만 보여요" else "절전 잠금을 껐어요")
+    }
+
     private fun buildRoot() {
         val fr = FrameLayout(this)
 
@@ -325,12 +338,14 @@ class LockService : Service() {
 
         clickBtn = btn("▶ 클릭 시작") { toggleClick() }
         posBtn = btn("⌖ 위치 지정") { togglePick() }
+        saverBtn = btn(saverLabel()) { toggleSaver() }
 
         val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         content.addView(statusTv)
         content.addView(ivRow)
         content.addView(row2(btn("🔍 검색") { askAi(true) }, btn("📝 풀이") { askAi(false) }))
         content.addView(row2(clickBtn, posBtn))
+        content.addView(saverBtn)
         content.addView(row2(btn("🌙 암전 잠금") { lock(true) }, btn("🔒 완전 잠금") { lock(false) }))
         refreshStatus()
 
@@ -384,52 +399,6 @@ class LockService : Service() {
         if (!alive) return
         if (aiView == null) buildAi2()
         aiText?.text = styleAi(msg)
-    }
-
-    private fun buildAi() {
-        val (sw, _) = screenSize()
-        val w = minOf((sw * 0.92).toInt(), dp(560))
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(6), dp(14), dp(12))
-            background = GradientDrawable().apply {
-                setColor(0xF20B1220.toInt()); cornerRadius = dp(18).toFloat()
-                setStroke(dp(1), 0x66E8B84A)
-            }
-        }
-        val bar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-        }
-        val title = TextView(this).apply {
-            text = "🤖 AI 답변 (여기를 잡고 이동)"
-            setTextColor(Color.WHITE); textSize = 14f
-            gravity = Gravity.CENTER_VERTICAL
-            minHeight = dp(52)
-            setPadding(0, dp(8), dp(8), dp(8))
-        }
-        bar.addView(title, LinearLayout.LayoutParams(0, WRAP, 1f))
-        bar.addView(smallBtn("복사") { copyAi() })
-        bar.addView(smallBtn("닫기") { closeAi() })
-
-        val tv = TextView(this).apply {
-            setTextColor(Color.WHITE); textSize = 15f
-            setPadding(0, dp(8), 0, 0)
-        }
-        val sc = MaxScroll(this) { (screenSize().second * 0.5).toInt() }.apply { addView(tv) }
-        box.addView(bar)
-        box.addView(sc)
-
-        aiLp = wlp(w, WRAP, NF or NL).apply {
-            gravity = Gravity.TOP or Gravity.START
-            x = (sw - w) / 2
-            y = dp(80)
-        }
-        drag(title, box, aiLp)
-        drag(box, box, aiLp)
-        wm.addView(box, aiLp)
-        aiView = box
-        aiText = tv
-        fixPosition(aiLp, box)
     }
 
     /** 게임 자막 스타일 AI 답변 박스 */
@@ -620,6 +589,24 @@ class LockService : Service() {
         override fun run() {
             if (lockBg == null) return
             val el = SystemClock.elapsedRealtime() - lockStartMs
+
+            if (lockSaver) {
+                // 절전: 30초마다 한 번만 갱신, 글자 위치를 조금씩 옮겨 화면 잔상 방지
+                val m = el / 60000
+                lockTimerTv?.text = when {
+                    m < 1 -> "방금 잠금"
+                    m < 60 -> "잠금 ${m}분"
+                    else -> "잠금 ${m / 60}시간 ${m % 60}분"
+                }
+                saverBox?.let {
+                    val r = java.util.Random()
+                    it.translationX = (r.nextInt(dp(48)) - dp(24)).toFloat()
+                    it.translationY = (r.nextInt(dp(48)) - dp(24)).toFloat()
+                }
+                h.postDelayed(this, 30_000L)
+                return
+            }
+
             val stage = minOf((el / STAGE_MS).toInt(), 3)
             if (stage != lockStage) { lockStage = stage; applyStageImage(stage) }
             val next = if (stage < 3) "다음 배경까지 ${fmt((stage + 1) * STAGE_MS - el)}" else "마지막 배경"
@@ -654,41 +641,62 @@ class LockService : Service() {
         else WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
         lockWm = mgr
         lockPass = pass
+        val saverOn = prefs().getBoolean("saver", false)
+        lockSaver = saverOn
 
         val base = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or NL or NF
         val dim = pass && svc == null
 
         val bg = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
-        val iv = ImageView(this).apply {
-            scaleType = ImageView.ScaleType.CENTER_CROP
-            setColorFilter(SCRIM, PorterDuff.Mode.SRC_ATOP)
-        }
-        bg.addView(iv, FrameLayout.LayoutParams(MATCH, MATCH))
+        var iv: ImageView? = null
         val tv = TextView(this).apply {
-            setTextColor(Color.WHITE); alpha = 0.6f
-            textSize = 18f; gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
             typeface = Typeface.MONOSPACE
-            setShadowLayer(6f, 0f, 1f, Color.BLACK)
         }
-        bg.addView(tv, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.CENTER_HORIZONTAL)
-            .apply { topMargin = dp(48) })
 
-        // 시계 + 날씨 + 시간별 예보
-        val land = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        val infoBox = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            alpha = 0.9f
-        }
-        infoBox.addView(InfoText(this, if (land) 18f else 36f, land))
-        infoBox.addView(HourlyView(this).apply {
-            background = GradientDrawable().apply {
-                setColor(0x66000000); cornerRadius = dp(16).toFloat()
+        if (saverOn) {
+            // 절전: 검은 화면 + 현재 시각 + 잠금 시간만
+            tv.textSize = 15f
+            val box = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                alpha = 0.5f
             }
-        }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(8) })
-        bg.addView(infoBox, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP)
-            .apply { topMargin = dp(110); leftMargin = dp(12); rightMargin = dp(12) })
+            box.addView(InfoText(this, 40f, false, true))
+            box.addView(tv, LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = dp(6) })
+            bg.addView(box, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER))
+            saverBox = box
+        } else {
+            val img = ImageView(this).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                setColorFilter(SCRIM, PorterDuff.Mode.SRC_ATOP)
+            }
+            iv = img
+            bg.addView(img, FrameLayout.LayoutParams(MATCH, MATCH))
+            tv.textSize = 18f
+            tv.alpha = 0.6f
+            tv.setShadowLayer(6f, 0f, 1f, Color.BLACK)
+            bg.addView(tv, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.CENTER_HORIZONTAL)
+                .apply { topMargin = dp(48) })
+
+            // 시계 + 날씨 + 시간별 예보
+            val land = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+            val infoBox = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                alpha = 0.9f
+            }
+            infoBox.addView(InfoText(this, if (land) 18f else 36f, land))
+            infoBox.addView(HourlyView(this).apply {
+                background = GradientDrawable().apply {
+                    setColor(0x66000000); cornerRadius = dp(16).toFloat()
+                }
+            }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(8) })
+            bg.addView(infoBox, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP)
+                .apply { topMargin = dp(110); leftMargin = dp(12); rightMargin = dp(12) })
+        }
 
         if (!pass) bg.setOnTouchListener { _, e ->
             if (e.action == MotionEvent.ACTION_DOWN) countEmergencyTap()
@@ -701,6 +709,7 @@ class LockService : Service() {
             if (dim) PixelFormat.TRANSLUCENT else PixelFormat.OPAQUE
         )
         if (dim) bgLp.alpha = 0.79f
+        if (saverOn) bgLp.screenBrightness = 0.01f
         if (Build.VERSION.SDK_INT >= 28)
             bgLp.layoutInDisplayCutoutMode =
                 WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
@@ -778,7 +787,10 @@ class LockService : Service() {
             }
         })
         val lp = WindowManager.LayoutParams(dp(320), WRAP, type, NF or NL, PixelFormat.TRANSLUCENT)
-            .apply { gravity = Gravity.CENTER }
+            .apply {
+                gravity = Gravity.CENTER
+                if (lockSaver) screenBrightness = 0.6f   // PIN 입력 중에는 화면을 밝게
+            }
         mgr.addView(pad, lp)
         padView = pad
         lockViews.add(pad)
@@ -790,7 +802,7 @@ class LockService : Service() {
         for (v in lockViews) try { lockWm?.removeView(v) } catch (_: Exception) {}
         lockViews.clear()
         lockBg = null; lockBgLp = null; padView = null
-        lockImg = null; lockTimerTv = null
+        lockImg = null; lockTimerTv = null; saverBox = null
     }
 
     private fun unlock() {
