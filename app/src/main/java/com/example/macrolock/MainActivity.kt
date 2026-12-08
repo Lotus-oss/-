@@ -622,6 +622,9 @@ class MainActivity : Activity() {
         b.addView(Ui.card(this).apply {
             addView(Ui.cardTitle(context, "앱 정보"))
             addView(Ui.label(context, "버전 $ver", 14f, Color.WHITE))
+                        addView(Ui.primaryBtn(context, "⬆ 앱 업데이트") {
+                this@MainActivity.startActivity(Intent(this@MainActivity, UpdateActivity::class.java))
+            })
             addView(Ui.label(context,
                 "날씨: 기상청 / Open-Meteo.com\n주소 검색: © OpenStreetMap contributors", 12f, Ui.SUB)
                 .apply { setPadding(0, d(6), 0, 0) })
