@@ -455,7 +455,12 @@ class KakaoActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.END
         }
-        rt.addView(tv(stamp(r.last), 13f, false, TIME))
+              rt.addView(tv(stamp(r.last), 13f, false, TIME).apply {
+            isSingleLine = true
+            minWidth = d(58)
+            gravity = Gravity.END
+        })
+              
         if (cat == 3 && r.deleted > 0) {
             rt.addView(badge(r.deleted, 0xFFE0533D.toInt()), LinearLayout.LayoutParams(WRAP, d(24)).apply {
                 topMargin = d(8); gravity = Gravity.END
