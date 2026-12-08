@@ -257,7 +257,7 @@ class KakaoActivity : Activity() {
     }
 
     private fun moreMenu() {
-        val items = arrayOf("알림 접근 설정 열기", "모두 읽음 처리", "전체 지우기", "사용법", "설정 화면으로")
+                val items = arrayOf("알림 접근 설정 열기", "모두 읽음 처리", "전체 지우기", "사용법", "알림 구조 보기", "설정 화면으로")
         AlertDialog.Builder(this, AlertDialog.THEME_DEVICE_DEFAULT_DARK)
             .setItems(items) { _, i ->
                 when (i) {
@@ -267,13 +267,27 @@ class KakaoActivity : Activity() {
                         toast("모두 읽음 처리했어요"); render()
                     }
                     2 -> confirm("저장된 모든 메시지와 사진을 지울까요?") { KakaoDb.get(this).removeAll(); render() }
-                    3 -> help()
+                     3 -> help()
+                    4 -> dumpDialog()
                     else -> finish()
                 }
             }
             .show()
     }
-
+    private fun dumpDialog() {
+        val t = prefs().getString("kdump", "") ?: ""
+        AlertDialog.Builder(this, AlertDialog.THEME_DEVICE_DEFAULT_DARK)
+            .setTitle("최근 알림 구조")
+            .setMessage(if (t.isEmpty()) "아직 저장된 알림이 없어요. 카톡을 받은 뒤 다시 열어보세요." else t)
+            .setPositiveButton("확인", null)
+            .setNeutralButton("복사") { _, _ ->
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("dump", t))
+                toast("복사됨")
+            }
+            .show()
+    }
+    
     private fun editText(title: String, hint: String, key: String) {
         val et = EditText(this).apply {
             setText(prefs().getString(key, ""))
