@@ -1,6 +1,7 @@
 package com.example.macrolock
 
 import android.app.Notification
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -34,10 +35,18 @@ class KakaoLogService : NotificationListenerService() {
         val n = sbn.notification ?: return
         if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
         val ex = n.extras ?: return
-        val title = ex.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim() ?: ""
-        val conv = ex.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()?.trim() ?: ""
-        val group = ex.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION, false)
-        val room = (if (conv.isNotEmpty()) conv else title).ifEmpty { "(알 수 없음)" }
+        fun str(k: String) = ex.getCharSequence(k)?.toString()?.trim() ?: ""
+
+        val title = str(Notification.EXTRA_TITLE)
+        val conv = str(Notification.EXTRA_CONVERSATION_TITLE)
+        val subRaw = str(Notification.EXTRA_SUB_TEXT)
+        val sub = if (subRaw != title && subRaw != "카카오톡" && subRaw != "KakaoTalk") subRaw else ""
+        val groupFlag = ex.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION, false)
+
+        // 방 이름: 단체방은 방 제목(대화 제목 → 서브텍스트), 1:1은 상대 이름
+        val groupName = if (conv.isNotEmpty()) conv else sub
+        val isGroup = groupName.isNotEmpty() || groupFlag
+        val room = (if (groupName.isNotEmpty()) groupName else title).ifEmpty { "(알 수 없음)" }
         val db = KakaoDb.get(this)
 
         val msgs = ArrayList<Msg>()
@@ -48,26 +57,27 @@ class KakaoLogService : NotificationListenerService() {
                 val b = p as? Bundle ?: continue
                 val t = b.getCharSequence("text")?.toString()?.trim() ?: continue
                 if (t.isEmpty()) continue
-                val s = b.getCharSequence("sender")?.toString()?.trim() ?: ""
-                msgs.add(Msg(t, b.getLong("time", 0L), s.ifEmpty { title.ifEmpty { room } }, b))
+                val snd = b.getCharSequence("sender")?.toString()?.trim() ?: ""
+                msgs.add(Msg(t, b.getLong("time", 0L), snd.ifEmpty { title.ifEmpty { room } }, b))
             }
         } else {
-            var t = ex.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim() ?: ""
+            var t = str(Notification.EXTRA_TEXT)
             if (t.isEmpty()) return
-            var s = title.ifEmpty { room }
-            if (group && t.contains(" : ")) {
-                s = t.substringBefore(" : ").trim().ifEmpty { s }
+            var snd = title.ifEmpty { room }
+            if (isGroup && t.contains(" : ")) {
+                snd = t.substringBefore(" : ").trim().ifEmpty { snd }
                 t = t.substringAfter(" : ").trim()
             }
-            msgs.add(Msg(t, 0L, s, null))
+            msgs.add(Msg(t, 0L, snd, null))
         }
+
+        dump(room, isGroup, title, subRaw, conv, groupFlag, msgs.size, ex)
 
         val doneAvatar = HashSet<String>()
         for ((i, m) in msgs.withIndex()) {
             val last = i == msgs.size - 1
             val ts = if (m.time > 0) m.time else sbn.postTime
             val bucket = if (m.time > 0) ts else ts / 60000
-            val grp = group || conv.isNotEmpty() || m.sender != room
 
             if (m.text.startsWith(deleted)) {
                 // 새로 들어온 삭제 알림일 때만 처리 (같은 알림이 다시 올라와도 한 번만)
@@ -79,13 +89,30 @@ class KakaoLogService : NotificationListenerService() {
                 continue
             }
 
-            grabAvatar(db, n, room, m, last, grp, doneAvatar)
+            grabAvatar(db, n, room, m, last, isGroup, doneAvatar)
 
             val k = key(room, m.sender, bucket, m.text)
             if (db.exists(k)) continue
             val img = grabImage(ex, m.bundle, last, k)
-            db.insert(k, room, m.sender, m.text, ts, img, grp)
+            db.insert(k, room, m.sender, m.text, ts, img, isGroup)
         }
+    }
+
+    /** 방 이름을 어디서 가져왔는지 확인할 수 있게 최근 알림 구조를 남김 (메시지 내용은 저장 안 함) */
+    private fun dump(room: String, isGroup: Boolean, title: String, sub: String, conv: String,
+                     flag: Boolean, count: Int, ex: Bundle) {
+        try {
+            val sb = StringBuilder()
+            sb.append("방=").append(room).append("  그룹=").append(isGroup).append('\n')
+            sb.append("title=").append(title).append('\n')
+            sb.append("subText=").append(sub).append('\n')
+            sb.append("대화제목=").append(conv).append('\n')
+            sb.append("그룹플래그=").append(flag).append("  메시지수=").append(count).append('\n')
+            sb.append("항목=").append(ex.keySet().joinToString(",") { it.removePrefix("android.") })
+            val p = getSharedPreferences("lock", Context.MODE_PRIVATE)
+            val old = p.getString("kdump", "") ?: ""
+            p.edit().putString("kdump", (sb.toString() + "\n──────\n" + old).take(2400)).apply()
+        } catch (_: Throwable) {}
     }
 
     // ---------- 프로필 사진 (알림에 들어 있을 때만) ----------
