@@ -116,7 +116,12 @@ class KakaoActivity : Activity() {
 
     private fun stamp(ts: Long): String {
         val now = System.currentTimeMillis()
-        return if (sameDay(ts, now)) timeFmt.format(Date(ts)) else shortFmt.format(Date(ts))
+                val day = 24L * 3600 * 1000
+        return when {
+            sameDay(ts, now) -> timeFmt.format(Date(ts)).replace(' ', '\u00A0')
+            sameDay(ts, now - day) -> "어제"
+            else -> shortFmt.format(Date(ts)).replace(' ', '\u00A0')
+        }
     }
 
     private fun badge(n: Int, color: Int = ORANGE): TextView =
