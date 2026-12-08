@@ -11,8 +11,12 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** 시계 + 날짜 + 날씨. oneLine=true면 한 줄로 표시 */
-class InfoText(ctx: Context, size: Float = 28f, private val oneLine: Boolean = false) : TextView(ctx) {
+/** 시계 + 날짜 + 날씨. oneLine=true면 한 줄, clockOnly=true면 시각만(날씨 요청 없음) */
+class InfoText(
+    ctx: Context, size: Float = 28f,
+    private val oneLine: Boolean = false,
+    private val clockOnly: Boolean = false
+) : TextView(ctx) {
     private val hd = Handler(Looper.getMainLooper())
     private var weather = ""
     private val tf = SimpleDateFormat("a h:mm", Locale.KOREA)
@@ -21,6 +25,11 @@ class InfoText(ctx: Context, size: Float = 28f, private val oneLine: Boolean = f
     private val tick = object : Runnable {
         override fun run() {
             val now = Date()
+            if (clockOnly) {
+                text = tf.format(now)
+                hd.postDelayed(this, 15_000L)
+                return
+            }
             val sep = if (oneLine) " · " else "\n"
             text = tf.format(now) + sep + df.format(now) +
                 (if (weather.isNotEmpty()) sep + weather else "")
@@ -46,7 +55,7 @@ class InfoText(ctx: Context, size: Float = 28f, private val oneLine: Boolean = f
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         hd.post(tick)
-        hd.post(wk)
+        if (!clockOnly) hd.post(wk)
     }
 
     override fun onDetachedFromWindow() {
